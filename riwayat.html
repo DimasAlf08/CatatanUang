@@ -4,11 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Riwayat | MyFinance</title>
-    <link rel="stylesheet" href="style.css?v=3" />
+    <link rel="stylesheet" href="style.css?v=5" />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        document.documentElement.dataset.arah = sessionStorage.getItem("arahTransisi") || "maju";
+        sessionStorage.removeItem("arahTransisi");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div class="dashboard-layout">
@@ -63,6 +69,9 @@
           <div class="table-controls">
             <h3>Riwayat Transaksi</h3>
             <div class="table-controls-actions">
+              <select id="filter-bulan" class="filter-select" onchange="gantiFilterBulan()" aria-label="Filter bulan transaksi">
+                <option value="semua">Semua Bulan</option>
+              </select>
               <select id="filter-tipe" class="filter-select" onchange="tampilkanTabel()" aria-label="Filter jenis transaksi">
                 <option value="semua">Semua Transaksi</option>
                 <option value="pemasukan">Pemasukan Saja</option>
@@ -78,6 +87,25 @@
             </div>
           </div>
 
+          <div id="riwayat-ringkasan-bulan" class="monthly-summary-strip" style="margin-bottom: 16px;">
+            <div class="monthly-stat-box">
+              <span class="monthly-stat-label">Total Penambahan (Pemasukan)</span>
+              <span id="riwayat-total-pemasukan" class="monthly-stat-value text-green">Rp 0</span>
+            </div>
+            <div class="monthly-stat-box">
+              <span class="monthly-stat-label">Total Pengeluaran</span>
+              <span id="riwayat-total-pengeluaran" class="monthly-stat-value text-red">Rp 0</span>
+            </div>
+            <div class="monthly-stat-box">
+              <span class="monthly-stat-label">Selisih (Bersih)</span>
+              <span id="riwayat-selisih" class="monthly-stat-value">Rp 0</span>
+            </div>
+            <div class="monthly-stat-box">
+              <span class="monthly-stat-label">Anggaran Periode Ini</span>
+              <span id="riwayat-budget-bulan" class="monthly-stat-value">-</span>
+            </div>
+          </div>
+
           <div class="table-wrapper">
             <table>
               <thead>
@@ -90,6 +118,28 @@
                 </tr>
               </thead>
               <tbody id="tabel-transaksi"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="glass-panel table-panel">
+          <div class="panel-header" style="margin-bottom: 14px;">
+            <h3>Rekapitulasi per Bulan</h3>
+            <p>Penjumlahan penambahan (pemasukan) dan pengeluaran tiap bulan, beserta status anggaran bulan tersebut.</p>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Bulan</th>
+                  <th class="text-right">Penambahan</th>
+                  <th class="text-right">Pengeluaran</th>
+                  <th class="text-right">Selisih</th>
+                  <th class="text-right">Anggaran</th>
+                  <th class="text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="tabel-rekap-bulanan"></tbody>
             </table>
           </div>
         </div>

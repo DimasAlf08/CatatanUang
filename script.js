@@ -8,7 +8,13 @@ if (localStorage.getItem("isLoggedIn") !== "true") {
 function logout() {
   if (confirm("Apakah kamu yakin ingin keluar dari akun?")) {
     localStorage.removeItem("isLoggedIn");
-    window.location.href = "login.html";
+    const mainContent = document.querySelector(".main-content");
+    if (mainContent && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      mainContent.classList.add("page-logout");
+      setTimeout(() => (window.location.href = "login.html"), 420);
+    } else {
+      window.location.href = "login.html";
+    }
   }
 }
 
@@ -28,6 +34,144 @@ function muatDaftarTransaksi() {
 let daftarTransaksi = muatDaftarTransaksi();
 let budgetBulanan = Math.max(0, parseInt(localStorage.getItem("budgetBulanan"), 10) || 0);
 let saldoTabungan = Math.max(0, parseInt(localStorage.getItem("saldoTabungan"), 10) || 0);
+
+const NAMA_BULAN = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+function dapatkanBulanSekarang() {
+  const today = new Date();
+  const yyyy = today.getFullYear();
+  const mm = String(today.getMonth() + 1).padStart(2, "0");
+  return `${yyyy}-${mm}`;
+}
+
+function formatBulanTampilan(bulanStr) {
+  if (!bulanStr || typeof bulanStr !== "string") return "-";
+  if (bulanStr === "semua") return "Semua Bulan";
+  const parts = bulanStr.split("-");
+  if (parts.length !== 2) return bulanStr;
+  const tahun = parts[0];
+  const idx = parseInt(parts[1], 10) - 1;
+  const nama = NAMA_BULAN[idx] || parts[1];
+  return `${nama} ${tahun}`;
+}
+
+function muatRekapBulanan() {
+  try {
+    const raw = localStorage.getItem("rekapBulanan");
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function simpanRekapBulanan(rekap) {
+  localStorage.setItem("rekapBulanan", JSON.stringify(rekap));
+}
+
+function hitungRingkasanBulan(bulanStr = "semua") {
+  let totalPenambahan = 0;
+  let totalPengeluaran = 0;
+  daftarTransaksi.forEach((item) => {
+    if (bulanStr !== "semua") {
+      if (!item.tanggal || !item.tanggal.startsWith(bulanStr)) return;
+    }
+    const nominal = Number(item.nominal) || 0;
+    if (item.tipe === "pemasukan") totalPenambahan += nominal;
+    else if (item.tipe === "pengeluaran") totalPengeluaran += nominal;
+  });
+  return {
+    totalPenambahan,
+    totalPengeluaran,
+    selisih: totalPenambahan - totalPengeluaran,
+  };
+}
+
+function dapatkanDaftarBulanTersedia() {
+  const setBulan = new Set([dapatkanBulanSekarang()]);
+  daftarTransaksi.forEach((item) => {
+    if (item.tanggal && /^\d{4}-\d{2}/.test(item.tanggal)) {
+      setBulan.add(item.tanggal.slice(0, 7));
+    }
+  });
+  const rekap = muatRekapBulanan();
+  Object.keys(rekap).forEach((bulan) => {
+    if (/^\d{4}-\d{2}$/.test(bulan)) {
+      setBulan.add(bulan);
+    }
+  });
+  return Array.from(setBulan).sort((a, b) => b.localeCompare(a));
+}
+
+function cekPergantianBulan() {
+  const bulanSekarang = dapatkanBulanSekarang();
+  let bulanTersimpan = localStorage.getItem("bulanAktif");
+
+  if (!bulanTersimpan) {
+    const bulanTransaksi = Array.from(
+      new Set(
+        daftarTransaksi
+          .map((item) => (item.tanggal && /^\d{4}-\d{2}/.test(item.tanggal) ? item.tanggal.slice(0, 7) : null))
+          .filter(Boolean)
+      )
+    ).sort((a, b) => b.localeCompare(a));
+
+    const adaBulanIni = bulanTransaksi.includes(bulanSekarang);
+    const bulanLampau = bulanTransaksi.filter((b) => b < bulanSekarang);
+
+    if (!adaBulanIni && bulanLampau.length > 0) {
+      bulanTersimpan = bulanLampau[0];
+    } else {
+      localStorage.setItem("bulanAktif", bulanSekarang);
+      return;
+    }
+  }
+
+  if (bulanTersimpan !== bulanSekarang) {
+    const rekap = muatRekapBulanan();
+    const hasilBulanLalu = hitungRingkasanBulan(bulanTersimpan);
+    const anggaranSebelumnya = budgetBulanan;
+
+    rekap[bulanTersimpan] = {
+      bulan: bulanTersimpan,
+      totalPenambahan: hasilBulanLalu.totalPenambahan,
+      totalPengeluaran: hasilBulanLalu.totalPengeluaran,
+      selisih: hasilBulanLalu.selisih,
+      anggaran: anggaranSebelumnya,
+      diresetPada: new Date().toISOString(),
+    };
+    simpanRekapBulanan(rekap);
+
+    localStorage.setItem(
+      "notifikasiGantiBulan",
+      JSON.stringify({
+        dariBulan: bulanTersimpan,
+        keBulan: bulanSekarang,
+        totalPenambahan: hasilBulanLalu.totalPenambahan,
+        totalPengeluaran: hasilBulanLalu.totalPengeluaran,
+        selisih: hasilBulanLalu.selisih,
+        anggaranSebelumnya,
+      })
+    );
+
+    budgetBulanan = 0;
+    localStorage.removeItem("budgetBulanan");
+    localStorage.setItem("bulanAktif", bulanSekarang);
+  }
+}
 
 const formatRp = (angka) =>
   new Intl.NumberFormat("id-ID", {
@@ -273,6 +417,7 @@ function hapusTransaksi(id) {
   if (confirm("Yakin ingin menghapus catatan transaksi ini?")) {
     daftarTransaksi = daftarTransaksi.filter((item) => item.id !== id);
     localStorage.setItem("dataKeuangan", JSON.stringify(daftarTransaksi));
+    isiOpsiBulan();
     tampilkanTabel();
     updateRingkasan();
     tampilkanPesan("Transaksi berhasil dihapus.", "success");
@@ -292,11 +437,151 @@ function hitungSaldoDompet() {
 // ==========================================
 // 4. FUNGSI TAMPILAN PER HALAMAN
 // ==========================================
+function tampilkanBannerGantiBulan() {
+  const banner = document.getElementById("banner-ganti-bulan");
+  if (!banner) return;
+
+  const raw = localStorage.getItem("notifikasiGantiBulan");
+  if (!raw) {
+    banner.classList.remove("show");
+    return;
+  }
+
+  try {
+    const info = JSON.parse(raw);
+    if (!info || !info.dariBulan) return;
+
+    document.getElementById("banner-ganti-bulan-judul").textContent =
+      `Pergantian Bulan: ${formatBulanTampilan(info.dariBulan)} → ${formatBulanTampilan(info.keBulan)}`;
+    document.getElementById("banner-ganti-bulan-sub").textContent =
+      `Rekap ${formatBulanTampilan(info.dariBulan)} telah dijumlahkan dan anggaran bulanan otomatis direset ke Rp 0.`;
+
+    const masukEl = document.getElementById("rekap-lalu-pemasukan");
+    const keluarEl = document.getElementById("rekap-lalu-pengeluaran");
+    const selisihEl = document.getElementById("rekap-lalu-selisih");
+    const budgetEl = document.getElementById("rekap-lalu-budget");
+
+    masukEl.textContent = `+ ${formatRp(info.totalPenambahan || 0)}`;
+    keluarEl.textContent = `- ${formatRp(info.totalPengeluaran || 0)}`;
+
+    const selisih = Number(info.selisih) || 0;
+    selisihEl.textContent = `${selisih >= 0 ? "+" : "-"} ${formatRp(Math.abs(selisih))}`;
+    selisihEl.className = `monthly-stat-value ${selisih >= 0 ? "text-green" : "text-red"}`;
+
+    const anggaranLalu = Number(info.anggaranSebelumnya) || 0;
+    budgetEl.textContent = anggaranLalu > 0 ? formatRp(anggaranLalu) : "Belum diatur";
+
+    banner.classList.add("show");
+  } catch (e) {
+    banner.classList.remove("show");
+  }
+}
+
+function tutupBannerGantiBulan() {
+  localStorage.removeItem("notifikasiGantiBulan");
+  const banner = document.getElementById("banner-ganti-bulan");
+  if (banner) {
+    banner.classList.remove("show");
+  }
+}
+
+function isiOpsiBulan() {
+  const daftarBulan = dapatkanDaftarBulanTersedia();
+  const bulanSekarang = dapatkanBulanSekarang();
+
+  const selectRingkasan = document.getElementById("ringkasan-pilih-bulan");
+  if (selectRingkasan) {
+    const nilaiSebelumnya = selectRingkasan.value;
+    selectRingkasan.innerHTML = "";
+    daftarBulan.forEach((bulan) => {
+      const opt = document.createElement("option");
+      opt.value = bulan;
+      opt.textContent =
+        bulan === bulanSekarang
+          ? `${formatBulanTampilan(bulan)} (Aktif)`
+          : formatBulanTampilan(bulan);
+      selectRingkasan.appendChild(opt);
+    });
+    selectRingkasan.value = daftarBulan.includes(nilaiSebelumnya)
+      ? nilaiSebelumnya
+      : bulanSekarang;
+    if (selectRingkasan.dataset.customized === "true") {
+      refreshCustomSelect("ringkasan-pilih-bulan");
+    }
+  }
+
+  const selectFilter = document.getElementById("filter-bulan");
+  if (selectFilter) {
+    const nilaiSebelumnya = selectFilter.value;
+    selectFilter.innerHTML = "";
+
+    const optSemua = document.createElement("option");
+    optSemua.value = "semua";
+    optSemua.textContent = "Semua Bulan";
+    selectFilter.appendChild(optSemua);
+
+    daftarBulan.forEach((bulan) => {
+      const opt = document.createElement("option");
+      opt.value = bulan;
+      opt.textContent =
+        bulan === bulanSekarang
+          ? `${formatBulanTampilan(bulan)} (Aktif)`
+          : formatBulanTampilan(bulan);
+      selectFilter.appendChild(opt);
+    });
+
+    selectFilter.value =
+      nilaiSebelumnya === "semua" || daftarBulan.includes(nilaiSebelumnya)
+        ? nilaiSebelumnya
+        : "semua";
+    if (selectFilter.dataset.customized === "true") {
+      refreshCustomSelect("filter-bulan");
+    }
+  }
+}
+
+function tampilkanRingkasanBulanTerpilih() {
+  const selectEl = document.getElementById("ringkasan-pilih-bulan");
+  if (!selectEl) return;
+
+  const bulanDipilih = selectEl.value || dapatkanBulanSekarang();
+  const bulanSekarang = dapatkanBulanSekarang();
+  const rekap = muatRekapBulanan();
+  const ringkasan = hitungRingkasanBulan(bulanDipilih);
+
+  const masukEl = document.getElementById("ringkasan-bulan-pemasukan");
+  const keluarEl = document.getElementById("ringkasan-bulan-pengeluaran");
+  const selisihEl = document.getElementById("ringkasan-bulan-selisih");
+  const budgetEl = document.getElementById("ringkasan-bulan-budget");
+
+  if (masukEl) masukEl.textContent = `+ ${formatRp(ringkasan.totalPenambahan)}`;
+  if (keluarEl) keluarEl.textContent = `- ${formatRp(ringkasan.totalPengeluaran)}`;
+  if (selisihEl) {
+    const s = ringkasan.selisih;
+    selisihEl.textContent = `${s >= 0 ? "+" : "-"} ${formatRp(Math.abs(s))}`;
+    selisihEl.className = `monthly-stat-value ${s >= 0 ? "text-green" : "text-red"}`;
+  }
+  if (budgetEl) {
+    if (bulanDipilih === bulanSekarang) {
+      budgetEl.textContent = budgetBulanan > 0 ? formatRp(budgetBulanan) : "Belum diatur";
+    } else {
+      const arsipBudget = rekap[bulanDipilih] ? Number(rekap[bulanDipilih].anggaran) || 0 : 0;
+      budgetEl.textContent = arsipBudget > 0 ? `${formatRp(arsipBudget)} (Direset)` : "Tidak ada arsip";
+    }
+  }
+}
+
 function updateRingkasan() {
-  const totalKeluar = daftarTransaksi
-    .filter((t) => t.tipe === "pengeluaran")
-    .reduce((a, b) => a + (Number(b.nominal) || 0), 0);
+  const bulanSekarang = dapatkanBulanSekarang();
+  const ringkasanBulanIni = hitungRingkasanBulan(bulanSekarang);
+  const totalKeluar = ringkasanBulanIni.totalPengeluaran;
+  const totalMasuk = ringkasanBulanIni.totalPenambahan;
   const sisaDompet = hitungSaldoDompet();
+
+  const periodeBadge = document.getElementById("periode-bulan-aktif");
+  if (periodeBadge) {
+    periodeBadge.textContent = `Periode: ${formatBulanTampilan(bulanSekarang)}`;
+  }
 
   // Ringkasan di index.html
   const saldoDompetEl = document.getElementById("saldo-dompet");
@@ -305,6 +590,11 @@ function updateRingkasan() {
     saldoDompetEl.className = sisaDompet < 0 ? "card-value text-red" : "card-value text-green";
     document.getElementById("saldo-tabungan").textContent = formatRp(saldoTabungan);
     document.getElementById("total-pengeluaran").textContent = formatRp(totalKeluar);
+
+    const infoMasukEl = document.getElementById("info-pemasukan-bulan-ini");
+    if (infoMasukEl) {
+      infoMasukEl.textContent = `Penambahan bulan ini: +${formatRp(totalMasuk)}`;
+    }
 
     const sisaBudget = budgetBulanan - totalKeluar;
     document.getElementById("budget-text").textContent =
@@ -333,6 +623,9 @@ function updateRingkasan() {
     }
   }
 
+  tampilkanRingkasanBulanTerpilih();
+  tampilkanRekapBulanan();
+
   // Ringkasan di rencana.html
   const rencanaDompetEl = document.getElementById("rencana-saldo-dompet");
   if (rencanaDompetEl) {
@@ -341,7 +634,83 @@ function updateRingkasan() {
     document.getElementById("rencana-saldo-tabungan").textContent = formatRp(saldoTabungan);
     document.getElementById("rencana-budget-saat-ini").textContent =
       budgetBulanan > 0 ? formatRp(budgetBulanan) : "Belum diatur";
+    const rencanaPeriodeEl = document.getElementById("rencana-periode-bulan");
+    if (rencanaPeriodeEl) {
+      rencanaPeriodeEl.textContent = `Periode: ${formatBulanTampilan(bulanSekarang)} (reset tiap ganti bulan)`;
+    }
   }
+}
+
+function gantiFilterBulan() {
+  tampilkanTabel();
+}
+
+function tampilkanRekapBulanan() {
+  const tbody = document.getElementById("tabel-rekap-bulanan");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+  const daftarBulan = dapatkanDaftarBulanTersedia();
+  const bulanSekarang = dapatkanBulanSekarang();
+  const rekap = muatRekapBulanan();
+
+  if (daftarBulan.length === 0) {
+    const trKosong = document.createElement("tr");
+    const tdKosong = document.createElement("td");
+    tdKosong.colSpan = 6;
+    tdKosong.className = "table-empty";
+    tdKosong.textContent = "Belum ada data rekap bulanan.";
+    trKosong.appendChild(tdKosong);
+    tbody.appendChild(trKosong);
+    return;
+  }
+
+  daftarBulan.forEach((bulan) => {
+    const tr = document.createElement("tr");
+    const ringkasan = hitungRingkasanBulan(bulan);
+    const isAktif = bulan === bulanSekarang;
+
+    const tdBulan = document.createElement("td");
+    tdBulan.style.fontWeight = "600";
+    tdBulan.textContent = formatBulanTampilan(bulan);
+
+    const tdMasuk = document.createElement("td");
+    tdMasuk.className = "text-right nominal-masuk";
+    tdMasuk.textContent = `+ ${formatRp(ringkasan.totalPenambahan)}`;
+
+    const tdKeluar = document.createElement("td");
+    tdKeluar.className = "text-right nominal-keluar";
+    tdKeluar.textContent = `- ${formatRp(ringkasan.totalPengeluaran)}`;
+
+    const tdSelisih = document.createElement("td");
+    const s = ringkasan.selisih;
+    tdSelisih.className = `text-right ${s >= 0 ? "nominal-masuk" : "nominal-keluar"}`;
+    tdSelisih.textContent = `${s >= 0 ? "+" : "-"} ${formatRp(Math.abs(s))}`;
+
+    const tdBudget = document.createElement("td");
+    tdBudget.className = "text-right";
+    if (isAktif) {
+      tdBudget.textContent = budgetBulanan > 0 ? formatRp(budgetBulanan) : "Belum diatur";
+    } else {
+      const arsipBudget = rekap[bulan] ? Number(rekap[bulan].anggaran) || 0 : 0;
+      tdBudget.textContent = arsipBudget > 0 ? formatRp(arsipBudget) : "-";
+    }
+
+    const tdStatus = document.createElement("td");
+    tdStatus.className = "text-center";
+    const badge = document.createElement("span");
+    badge.className = isAktif ? "badge-status-aktif" : "badge-status-selesai";
+    badge.textContent = isAktif ? "Bulan Aktif" : "Selesai & Direset";
+    tdStatus.appendChild(badge);
+
+    tr.appendChild(tdBulan);
+    tr.appendChild(tdMasuk);
+    tr.appendChild(tdKeluar);
+    tr.appendChild(tdSelisih);
+    tr.appendChild(tdBudget);
+    tr.appendChild(tdStatus);
+    tbody.appendChild(tr);
+  });
 }
 
 function tampilkanTabel() {
@@ -353,8 +722,43 @@ function tampilkanTabel() {
   const filterEl = document.getElementById("filter-tipe");
   const filterTipe = filterEl ? filterEl.value : "semua";
 
+  const filterBulanEl = document.getElementById("filter-bulan");
+  const filterBulan = filterBulanEl ? filterBulanEl.value : "semua";
+
+  // Perbarui ringkasan penambahan & pengeluaran sesuai bulan yang dipilih di riwayat
+  const riwayatMasukEl = document.getElementById("riwayat-total-pemasukan");
+  if (riwayatMasukEl) {
+    const ringkasan = hitungRingkasanBulan(filterBulan);
+    riwayatMasukEl.textContent = `+ ${formatRp(ringkasan.totalPenambahan)}`;
+    document.getElementById("riwayat-total-pengeluaran").textContent =
+      `- ${formatRp(ringkasan.totalPengeluaran)}`;
+
+    const selisihEl = document.getElementById("riwayat-selisih");
+    const s = ringkasan.selisih;
+    selisihEl.textContent = `${s >= 0 ? "+" : "-"} ${formatRp(Math.abs(s))}`;
+    selisihEl.className = `monthly-stat-value ${s >= 0 ? "text-green" : "text-red"}`;
+
+    const budgetEl = document.getElementById("riwayat-budget-bulan");
+    if (budgetEl) {
+      if (filterBulan === "semua") {
+        budgetEl.textContent = budgetBulanan > 0 ? `${formatRp(budgetBulanan)} (Aktif)` : "Belum diatur";
+      } else if (filterBulan === dapatkanBulanSekarang()) {
+        budgetEl.textContent = budgetBulanan > 0 ? formatRp(budgetBulanan) : "Belum diatur";
+      } else {
+        const rekap = muatRekapBulanan();
+        const arsipBudget = rekap[filterBulan] ? Number(rekap[filterBulan].anggaran) || 0 : 0;
+        budgetEl.textContent = arsipBudget > 0 ? `${formatRp(arsipBudget)} (Direset)` : "-";
+      }
+    }
+  }
+
   const transaksiTerurut = [...daftarTransaksi]
-    .filter((item) => filterTipe === "semua" || item.tipe === filterTipe)
+    .filter((item) => {
+      const cocokTipe = filterTipe === "semua" || item.tipe === filterTipe;
+      const cocokBulan =
+        filterBulan === "semua" || (item.tanggal && item.tanggal.startsWith(filterBulan));
+      return cocokTipe && cocokBulan;
+    })
     .sort((a, b) => {
       if (b.tanggal && a.tanggal && b.tanggal !== a.tanggal) {
         return b.tanggal.localeCompare(a.tanggal);
@@ -437,6 +841,9 @@ function resetData() {
     localStorage.removeItem("dataKeuangan");
     localStorage.removeItem("budgetBulanan");
     localStorage.removeItem("saldoTabungan");
+    localStorage.removeItem("rekapBulanan");
+    localStorage.removeItem("notifikasiGantiBulan");
+    localStorage.setItem("bulanAktif", dapatkanBulanSekarang());
     sessionStorage.setItem(
       "flashMessage",
       JSON.stringify({ pesan: "Semua data keuangan berhasil direset.", tipe: "success" })
@@ -606,20 +1013,65 @@ function initCustomSelects() {
   });
 }
 
+const URUTAN_HALAMAN = ["index.html", "transaksi.html", "rencana.html", "riwayat.html"];
+
+function indeksHalaman(url) {
+  const nama = (url.split("?")[0].split("#")[0].split("/").pop() || "index.html").toLowerCase();
+  return URUTAN_HALAMAN.indexOf(nama);
+}
+
+function simpanArahTransisi(arah) {
+  try {
+    sessionStorage.setItem("arahTransisi", arah);
+  } catch (e) {}
+}
+
 function navigasiDenganAnimasi(urlTujuan) {
   const mainContent = document.querySelector(".main-content");
   tutupMobileMenu();
   tutupSemuaCustomSelect();
 
-  if (!mainContent) {
+  const dari = indeksHalaman(window.location.pathname);
+  const ke = indeksHalaman(urlTujuan);
+  const arah = ke !== -1 && dari !== -1 && ke < dari ? "mundur" : "maju";
+  simpanArahTransisi(arah);
+
+  if (!mainContent || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     window.location.href = urlTujuan;
     return;
   }
 
-  mainContent.classList.add("page-leaving");
+  mainContent.classList.remove("page-leaving", "page-leaving-back");
+  void mainContent.offsetWidth;
+  mainContent.classList.add(arah === "mundur" ? "page-leaving-back" : "page-leaving");
   setTimeout(() => {
     window.location.href = urlTujuan;
-  }, 150);
+  }, 360);
+}
+
+function initTilt3D() {
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  document.querySelectorAll(".dashboard-grid .card, .quick-action-card").forEach((el) => {
+    el.classList.add("tilt-3d");
+    const kuat = el.classList.contains("card-featured") ? 10 : 6;
+    el.addEventListener("mousemove", (e) => {
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      const y = (e.clientY - r.top) / r.height;
+      el.style.setProperty("--ry", `${(x - 0.5) * kuat * 2}deg`);
+      el.style.setProperty("--rx", `${(0.5 - y) * kuat * 2}deg`);
+      el.style.setProperty("--mx", `${x * 100}%`);
+      el.style.setProperty("--my", `${y * 100}%`);
+      el.classList.add("is-tilting");
+    });
+    el.addEventListener("mouseleave", () => {
+      el.style.setProperty("--ry", "0deg");
+      el.style.setProperty("--rx", "0deg");
+      el.classList.remove("is-tilting");
+    });
+  });
 }
 
 function initAnimasiTransisiHalaman() {
@@ -652,7 +1104,7 @@ function initAnimasiTransisiHalaman() {
   window.addEventListener("pageshow", () => {
     const mainContent = document.querySelector(".main-content");
     if (mainContent) {
-      mainContent.classList.remove("page-leaving");
+      mainContent.classList.remove("page-leaving", "page-leaving-back");
     }
   });
 }
@@ -675,11 +1127,15 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Inisialisasi halaman
+cekPergantianBulan();
 aturDefaultTanggal();
 perbaruiOpsiKategori();
+isiOpsiBulan();
 initCustomSelects();
+tampilkanBannerGantiBulan();
 updateRingkasan();
 tampilkanTabel();
 updateNamaPengguna();
 tampilkanFlashPesan();
 initAnimasiTransisiHalaman();
+initTilt3D();

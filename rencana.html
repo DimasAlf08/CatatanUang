@@ -4,11 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rencana | MyFinance</title>
-    <link rel="stylesheet" href="style.css?v=3" />
+    <link rel="stylesheet" href="style.css?v=5" />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        document.documentElement.dataset.arah = sessionStorage.getItem("arahTransisi") || "maju";
+        sessionStorage.removeItem("arahTransisi");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div class="dashboard-layout">
@@ -94,6 +100,7 @@
               </span>
             </div>
             <h3 id="rencana-budget-saat-ini" class="card-value">Belum diatur</h3>
+            <span id="rencana-periode-bulan" class="text-small" style="display: block; margin-top: 8px;">Periode aktif</span>
           </div>
         </div>
 
@@ -109,7 +116,7 @@
             <form class="input-group" onsubmit="event.preventDefault(); simpanBudget();">
               <label for="set-budget">Batas Pengeluaran per Bulan (Rp)</label>
               <input type="number" id="set-budget" placeholder="Contoh: 1500000" min="1" />
-              <span class="helper-note">Dipakai untuk memantau batas pengeluaran di halaman Beranda.</span>
+              <span class="helper-note">Dipakai untuk memantau batas pengeluaran bulan ini di Beranda, dan otomatis direset setiap ganti bulan.</span>
               <div class="btn-group-row" style="margin-top: 4px;">
                 <button type="submit" class="btn-small btn-accent">
                   Simpan Anggaran
